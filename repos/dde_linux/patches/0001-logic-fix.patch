@@ -1,0 +1,200 @@
+From 0e8aa08dc39bd8ef0c0748fbe8cfbbdfa9f7b4d6 Mon Sep 17 00:00:00 2001
+From: Karin <hkarin706@gmail.com>
+Date: Wed, 8 Apr 2026 19:34:24 +0800
+Subject: [PATCH] fixrouting
+
+---
+ drivers/gpu/drm/imx/lcdifv3/lcdifv3-crtc.c   | 29 +++++++
+ drivers/irqchip/irq-imx-irqsteer.c           |  2 +
+ drivers/phy/freescale/phy-fsl-samsung-hdmi.c | 79 ++++++++++++++++++++
+ drivers/pmdomain/imx/imx8mp-blk-ctrl.c       | 24 ++++++
+ 4 files changed, 134 insertions(+)
+
+diff --git a/drivers/gpu/drm/imx/lcdifv3/lcdifv3-crtc.c b/drivers/gpu/drm/imx/lcdifv3/lcdifv3-crtc.c
+index 58fea615252f..37b0ba241cf4 100644
+--- a/drivers/gpu/drm/imx/lcdifv3/lcdifv3-crtc.c
++++ b/drivers/gpu/drm/imx/lcdifv3/lcdifv3-crtc.c
+@@ -16,6 +16,7 @@
+ #include <drm/drm_vblank.h>
+ #include <video/imx-lcdifv3.h>
+ #include <video/videomode.h>
++#include <linux/irq.h>
+ 
+ #include "imx-drm.h"
+ #include "lcdifv3-plane.h"
+@@ -256,6 +257,34 @@ static irqreturn_t lcdifv3_crtc_vblank_irq_handler(int irq, void *dev_id)
+ 	return IRQ_HANDLED;
+ }
+ 
++// added by karin 3-31 for dde irq bridge
++struct lcdifv3_crtc *g_lcdifv3_crtc_for_dde = NULL;
++
++extern void dde_linux_inject_vblank(void);
++void dde_linux_inject_vblank(void)
++{
++	// printk("DEBUG: dde_linux_inject_vblank() called.\n");
++	if (g_lcdifv3_crtc_for_dde && g_lcdifv3_crtc_for_dde->vbl_irq > 0) {
++		int virq = g_lcdifv3_crtc_for_dde->vbl_irq;
++		struct irq_data *d = irq_get_irq_data(virq);
++
++		// printk("DEBUG: dde_linux_inject_vblank: Target VIRQ = %d\n", virq);
++
++		// if (d) {
++        //     printk("DEBUG: dde_linux_inject_vblank: irq_data OK! VIRQ %d maps to HWIRQ %lu\n", virq, d->hwirq);
++        // } else {
++        //     printk("DEBUG: dde_linux_inject_vblank: irq_data is NULL for VIRQ %d\n", virq);
++        // }
++
++		// printk("DEBUG: dde_linux_inject_vblank: calling generic_handle_irq(%d)\n", g_lcdifv3_crtc_for_dde->vbl_irq);
++		int ret = generic_handle_irq(g_lcdifv3_crtc_for_dde->vbl_irq);
++		// printk("DEBUG: dde_linux_inject_vblank: generic_handle_irq() returned %d\n", ret);
++	}
++	// printk("DEBUG: dde_linux_inject_vblank() skipped. crtc=%px, virq=%d\n",
++    //            g_lcdifv3_crtc_for_dde, 
++    //            g_lcdifv3_crtc_for_dde ? g_lcdifv3_crtc_for_dde->vbl_irq : -1);
++}
++
+ static int lcdifv3_crtc_init(struct lcdifv3_crtc *lcdifv3_crtc,
+ 			     struct lcdifv3_client_platformdata *pdata,
+ 			     struct drm_device *drm)
+diff --git a/drivers/irqchip/irq-imx-irqsteer.c b/drivers/irqchip/irq-imx-irqsteer.c
+index f66129575907..613ba1318841 100644
+--- a/drivers/irqchip/irq-imx-irqsteer.c
++++ b/drivers/irqchip/irq-imx-irqsteer.c
+@@ -3,6 +3,8 @@
+  * Copyright 2017 NXP
+  * Copyright (C) 2018 Pengutronix, Lucas Stach <kernel@pengutronix.de>
+  */
++#define KBUILD_MODNAME "irqsteer"
++#define KBUILD_MODFILE "irq-imx-irqsteer"
+ 
+ #include <linux/clk.h>
+ #include <linux/interrupt.h>
+diff --git a/drivers/phy/freescale/phy-fsl-samsung-hdmi.c b/drivers/phy/freescale/phy-fsl-samsung-hdmi.c
+index 314e984431a7..fa4f0f9e618f 100644
+--- a/drivers/phy/freescale/phy-fsl-samsung-hdmi.c
++++ b/drivers/phy/freescale/phy-fsl-samsung-hdmi.c
+@@ -1105,6 +1105,85 @@ static int samsung_hdmi_phy_probe(struct platform_device *pdev)
+ 		goto phy_failed;
+ 	}
+ 
++	// added by karin 3-30 (CCF bypass hack)
++	{
++        void __iomem *blk_ctrl_base;
++        u32 val;
++        int hack_ret;
++
++        // printk("DEBUG: samsung_hdmi_phy_probe: Opening hdmi_blk_ctrl gates at 0x32fc0000...\n");
++        blk_ctrl_base = ioremap(0x32fc0000, 0x1000);
++        if (blk_ctrl_base) {
++            /* CLK_CTL0 (0x40) */
++            val = readl(blk_ctrl_base + 0x40);
++            val |= (1<<9); /* IRQSTEER */
++            val |= (1<<16) | (1<<17) | (1<<18) | (1<<19) | (1<<20); /* LCDIF */
++            val |= (1<<2) | (1<<4) | (1<<5); /* HDMI_TX */
++            val |= (1<<7); /* HDMI_TX_PHY */
++            writel(val, blk_ctrl_base + 0x40);
++
++            /* CLK_CTL1 (0x50) */
++            val = readl(blk_ctrl_base + 0x50);
++            val |= (1<<11); /* LCDIF */
++            val |= (1<<12) | (1<<13) | (1<<14) | (1<<15) | (1<<16) | (1<<18) | (1<<19) | (1<<20) | (1<<21); /* HDMI_TX */
++            val |= (1<<22) | (1<<24); /* HDMI_TX_PHY */
++            writel(val, blk_ctrl_base + 0x50);
++
++            /* RESET_CTL0 (0x20) */
++            val = readl(blk_ctrl_base + 0x20);
++            val |= (1<<16); /* IRQSTEER */
++            val |= (1<<4) | (1<<5) | (1<<6); /* LCDIF */
++            val |= (1<<7) | (1<<10) | (1<<11); /* HDMI_TX */
++            val |= (1<<12); /* HDMI_TX_PHY */
++            writel(val, blk_ctrl_base + 0x20);
++
++            /* TX_CONTROL0 (0x200) */
++            val = readl(blk_ctrl_base + 0x200);
++            val |= (1<<1); /* HDMI_TX */
++            val &= ~(1<<3); /* HDMI_TX_PHY */
++            writel(val, blk_ctrl_base + 0x200);
++
++			// printk("DEBUG: samsung_hdmi_phy_probe: Verify CLK_CTL0 = 0x%08x\n", readl(blk_ctrl_base + 0x40));
++            // printk("DEBUG: samsung_hdmi_phy_probe: Verify RESET_CTL0 = 0x%08x\n", readl(blk_ctrl_base + 0x20));
++
++            // printk("DEBUG: samsung_hdmi_phy_probe: hdmi_blk_ctrl gates opened successfully.\n");
++            iounmap(blk_ctrl_base);
++        } else {
++            printk("DEBUG: samsung_hdmi_phy_probe: Error: Failed to ioremap hdmi_blk_ctrl.\n");
++        }
++
++        printk("DEBUG: samsung_hdmi_phy_probe: Forcing HDMI PHY PLL to 148.5MHz...\n");
++        hack_ret = samsung_hdmi_phy_clk_set_rate(&samsung->hw, 148500000, 0);
++        if (hack_ret) {
++            printk("DEBUG: samsung_hdmi_phy_probe: Failed: (ret=%d)\n", hack_ret);
++        } else {
++            printk("DEBUG: samsung_hdmi_phy_probe: SUCCESS: PHY PLL is locked and running at 148.5MHz.\n");
++        }
++    }
++
++	// added by karin 3-30 to connect LCDIF3 and HDMI directly to GIC && enable irqsteer
++	{
++        void __iomem *irqsteer_base;
++        // printk("DEBUG: samsung_hdmi_phy_probe: Unmasking physical IRQSTEER routing...\n");
++        irqsteer_base = ioremap(0x32fc2000, 0x1000);
++        if (irqsteer_base) {
++			// u32 test_val;
++
++			// printk("DEBUG: samsung_hdmi_phy_probe: Attempting to READ irqsteer 0x00...\n");
++			// test_val = readl(irqsteer_base + 0x00);
++            // printk("DEBUG: samsung_hdmi_phy_probe: READ success, value = 0x%08x\n", test_val);
++
++			// printk("DEBUG: samsung_hdmi_phy_probe: Attempting to WRITE irqsteer 0x00...\n");
++            writel(0x02, irqsteer_base + 0x00);
++
++			// printk("DEBUG: samsung_hdmi_phy_probe: Attempting to WRITE irqsteer 0x08...\n");
++            writel((1 << 8), irqsteer_base + 0x08);
++
++            iounmap(irqsteer_base);
++            // printk("DEBUG: samsung_hdmi_phy_probe: IRQSTEER hardware routing enabled.\n");
++        }
++    }
++
+ 	pm_runtime_put(samsung->dev);
+ 
+ 	return 0;
+diff --git a/drivers/pmdomain/imx/imx8mp-blk-ctrl.c b/drivers/pmdomain/imx/imx8mp-blk-ctrl.c
+index 1d4c417381f8..b7676cf0d46e 100644
+--- a/drivers/pmdomain/imx/imx8mp-blk-ctrl.c
++++ b/drivers/pmdomain/imx/imx8mp-blk-ctrl.c
+@@ -820,6 +820,30 @@ static int imx8mp_blk_ctrl_probe(struct platform_device *pdev)
+ 
+ 	dev_set_drvdata(dev, bc);
+ 
++	// added by karin 3-30 for CCF/PM bypass hack
++	if (bc->power_on) { 
++        int i;
++        printk("DEBUG: imx8mp_blk_ctrl_probe: Forcing all blk-ctrl domains to power on.\n");
++        for (i = 0; i < bc_data->num_domains; i++) {
++            struct imx8mp_blk_ctrl_domain *domain = &bc->domains[i];
++            const struct imx8mp_blk_ctrl_domain_data *data = domain->data;
++            int ret;
++
++            if (!data) continue;
++
++            if (data->num_clks > 0) {
++                ret = clk_bulk_prepare_enable(data->num_clks, domain->clks);
++                if (ret) {
++                    printk("DEBUG: imx8mp_blk_ctrl_probe: Failed to enable clocks for domain %d (ret=%d)\n", i, ret);
++                }
++            }
++
++            bc->power_on(bc, domain);
++
++            printk("DEBUG: imx8mp_blk_ctrl_probe: Domain %d (%s) forced ON.\n", i, data->name);
++        }
++    }
++
+ 	return 0;
+ 
+ cleanup_provider:
+-- 
+2.43.0
+
