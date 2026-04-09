@@ -50,7 +50,10 @@ extern "C" void lx_emul_register_initcall(int (*initcall)(void),
 			return;
 		}
 	}
-	Genode::error("Initcall ", name, " unknown in initcall database!");
+	// Genode::error("Initcall ", name, " unknown in initcall database!");
+
+	Lx_kit::env().initcalls.add(initcall, 2000, name);
+    Genode::warning("Initcall ", name, " unknown in initcall database, registered with default order.");
 }
 
 

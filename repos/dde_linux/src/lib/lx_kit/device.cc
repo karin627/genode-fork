@@ -44,6 +44,8 @@ bool Device::Io_port::match(uint16_t addr)
 
 void Device::Irq::_handle()
 {
+	Genode::log("DEBUG: Device::Irq::_handle: Genode Signal arrived at Lx_kit. HWIRQ: ", number);
+
 	switch (state) {
 	case IDLE:           state = PENDING;        break;
 	case PENDING:        state = PENDING;        break;
@@ -85,18 +87,42 @@ void Device::Irq::unmask(Platform::Device &dev)
 {
 	if (!session.constructed()) {
 		session.construct(dev, idx);
-		session->sigh_omit_initial_signal(handler);
-		session->ack();
+		Genode::log("DEBUG: unmask() - Constructing session for HWIRQ: ", number);
+		// session->sigh_omit_initial_signal(handler);
+		session->sigh(handler);
+		Genode::log("DEBUG: unmask() - sigh registered for HWIRQ: ", number);
+		// session->ack();
+		// Genode::log("DEBUG: unmask() - initial ack() completed for HWIRQ: ", number);
 	}
+
+	bool was_pending = false;
+	int old_state = state;
 
 	switch (state) {
 	case IDLE:           state = IDLE;    break;
 	case MASKED:         state = IDLE;    break;
 	case PENDING:        state = PENDING; break;
-	case MASKED_PENDING: state = PENDING; break;
+	case MASKED_PENDING: 
+        state = PENDING; 
+        was_pending = true; 
+        break;
 	}
 
+	Genode::log("DEBUG: unmask() called for HWIRQ: ", number, 
+                " | state changed from ", old_state, " to ", (int)state);
+
+	if (session.constructed() && !was_pending) {
+		Genode::log("DEBUG: unmask() - issuing ack() for HWIRQ: ", number);
+        session->ack();
+    } else if (was_pending) {
+        Genode::log("DEBUG: unmask() - skipping ack() because HWIRQ ", number, " was already PENDING!");
+    }
+
 	env().scheduler.unblock_irq_handler();
+
+	Genode::log("DEBUG: unmask() - calling schedule()...");
+	env().scheduler.schedule();
+	Genode::log("DEBUG: unmask() - returned from schedule()");
 }
 
 
@@ -181,14 +207,21 @@ void * Device::io_mem_local_addr(addr_t phys_addr, size_t size)
 
 int Device::pending_irq()
 {
-	if (!_pdev.constructed())
+	if (!_pdev.constructed()){
+		Genode::log("DEBUG: pending_irq - not constructed");
 		return -1;
-
+	}
+		
 	int result = -1;
 
 	for_each_irq([&] (Irq &irq) {
-		if (result == -1 && irq.state == Irq::PENDING)
+		if (irq.number == 75) {
+            Genode::log("DEBUG: pending_irq() - polled HWIRQ 75. Current state = ", (int)irq.state);
+        }
+		if (result == -1 && irq.state == Irq::PENDING){
 			result = irq.number;
+			Genode::log("DEBUG: pending_irq() successfully returning HWIRQ: ", result, " to kirqd");
+		}
 	});
 
 	return result;
@@ -200,6 +233,10 @@ bool Device::irq_unmask(unsigned number)
 	bool ret = false;
 
 	for_each_irq([&] (Irq &irq) {
+
+		// Genode::log("DEBUG: irq_unmask() checking... DDE requested: ", number, ", Device has: ", irq.number);
+		Genode::log("DEBUG: irq_unmask() checking device '", name(), "'... DDE requested: ", number, ", Device has: ", irq.number);
+
 		if (irq.number != number)
 			return;
 
@@ -391,7 +428,10 @@ Device::Device(Entrypoint           &ep,
 
 	i = 0;
 	node.for_each_sub_node("irq", [&] (Node const &node) {
-		_irqs.insert(new (heap) Irq(ep, i++, node.attribute_value("number", 0U)));
+		unsigned irq_num = node.attribute_value("number", 0U);
+		Genode::log("DEBUG: Device '", _name, "' registered IRQ number: ", irq_num);
+
+		_irqs.insert(new (heap) Irq(ep, i++, irq_num));
 	});
 
 	i = 0;
