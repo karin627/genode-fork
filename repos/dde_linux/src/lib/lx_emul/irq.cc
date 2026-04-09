@@ -18,7 +18,12 @@ extern "C" void lx_emul_irq_unmask(unsigned int irq)
 {
 	bool found = false;
 	Lx_kit::env().devices.for_each([&] (Lx_kit::Device &d) {
-		if (d.irq_unmask(irq)) found = true; });
+		Genode::log("TRACE DDE: Checking Lx_kit::Device for IRQ ", irq);
+		if (d.irq_unmask(irq)) {
+			Genode::log("TRACE DDE: Device claimed and unmasked IRQ: ", irq);
+			found = true; 
+		} 
+	});
 
 	if (!found)
 		Genode::error("irq ", irq, " unavailable");

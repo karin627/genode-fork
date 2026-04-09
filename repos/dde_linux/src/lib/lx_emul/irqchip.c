@@ -204,7 +204,12 @@ int lx_emul_irq_task_function(void * data)
 				ack_bad_irq(irq);
 				WARN_ONCE(true, "Unexpected interrupt %d received!\n", irq);
 			} else {
-				generic_handle_irq(irq);
+				struct irq_desc *desc = irq_to_desc(irq);
+                if (desc && desc->handle_irq) {
+                    desc->handle_irq(desc);
+                } else {
+                    WARN_ONCE(true, "ERROR: No handle_irq for virq %d\n", irq);
+                }
 			}
 
 			irq_exit();

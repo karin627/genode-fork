@@ -126,9 +126,11 @@ void lx_emul_time_handle(void)
 extern ktime_t tick_next_period;
 void lx_emul_time_update_jiffies(void)
 {
+
 	/* check if jiffies need an update */
-	if (ktime_before(ktime_get(), tick_next_period))
+	if (ktime_before(ktime_get(), tick_next_period)){
 		return;
+	}
 
 	/* tick_nohz_idle_stop_tick breaks with error if softirq is pending */
 #if LINUX_VERSION_CODE < KERNEL_VERSION(5,18,0)
@@ -136,7 +138,7 @@ void lx_emul_time_update_jiffies(void)
 #else
 	if (local_softirq_pending() & ~SOFTIRQ_HOTPLUG_SAFE_MASK)
 #endif
-		return;
+	return;
 
 	tick_nohz_idle_enter();
 	tick_nohz_idle_stop_tick();
