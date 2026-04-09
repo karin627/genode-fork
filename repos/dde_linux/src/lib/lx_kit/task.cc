@@ -18,6 +18,8 @@
 #include <lx_kit/task.h>
 #include <lx_kit/scheduler.h>
 #include <os/backtrace.h>
+#include <base/log.h>
+extern bool debug_spin_dump;
 
 using namespace Lx_kit;
 
@@ -128,8 +130,14 @@ void Task::schedule()
 	 * Save the execution environment. The task will resume from here on next
 	 * schedule.
 	 */
-	if (_setjmp(_env))
+	if (_setjmp(_env)){
+		if (debug_spin_dump) {
+            debug_spin_dump = false;
+            // Genode::log("DEBUG: === Backtrace of spinning task '", name(), "' ===");
+            // Genode::backtrace();
+        }
 		return;
+	}
 
 	/* return to thread calling run() */
 	_longjmp(_saved_env, 1);

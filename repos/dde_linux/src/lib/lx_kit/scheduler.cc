@@ -27,6 +27,8 @@
 using namespace Genode;
 using namespace Lx_kit;
 
+bool debug_spin_dump = false;
+
 void Scheduler::_idle_pre_post_process()
 {
 	if (!_idle)
@@ -76,9 +78,19 @@ void Scheduler::remove(Task &task)
 
 void Scheduler::unblock_irq_handler()
 {
+	// bool found = false;
 	for (Task * t = _present_list.first(); t; t = t->next()) {
-		if (t->type() == Task::IRQ_HANDLER) t->unblock();
+		if (t->type() == Task::IRQ_HANDLER) {
+			// Genode::log("DEBUG: Scheduler::unblock_irq_handler() - unblocking task '", t->name(), "'");
+			t->unblock();
+			// found = true;
+		} 
+		// else {
+        // 	Genode::log("DEBUG: unblock_irq_handler() haven't found Task::IRQ_HANDLER");
+    	// }
 	}
+	// if (!found)
+		// Genode::error("DEBUG: unblock_irq_handler() found no Task::IRQ_HANDLEER");
 }
 
 
@@ -126,6 +138,10 @@ void Scheduler::_execute()
 {
 	_idle_pre_post_process();
 
+	// static Task *last_task = nullptr;
+    // static unsigned spin_count = 0;
+	unsigned spin_round = 0;
+
 	while (true) {
 		bool at_least_one = false;
 
@@ -140,24 +156,71 @@ void Scheduler::_execute()
 			Genode::destroy(Lx_kit::env().heap, tmp);
 		}
 
-		/* iterate over all tasks and run first runnable */
-		for (Task * t = _present_list.first(); t; t = t->next()) {
+		// added by karin 4-5
+		bool irq_ran = false;
+        for (Task * t = _present_list.first(); t; t = t->next()) {
+            if (t->type() == Task::IRQ_HANDLER && t->runnable()) {
+				// if (last_task != t) {
+                //     Genode::log("DEBUG: Scheduler::_execute() - Task switch -> '", t->name(), "'");
+                //     last_task = t;
+                //     spin_count = 0;
+                // }
+                
+                // Genode::log("DEBUG: Scheduler::_execute() - Scheduler overriding priority. Executing: '", t->name(), "'");
+                
+                _current = t;
+                t->run();
+                at_least_one = true;
+                irq_ran = true;
+				spin_round = 0;
+                break; 
+            }
+        }
+		// 
 
-			if (!t->runnable())
-				continue;
+		if (!irq_ran) {
 
-			/* update current before running task */
-			_current = t;
-			t->run();
-			at_least_one = true;
+			/* iterate over all tasks and run first runnable */
+			for (Task * t = _present_list.first(); t; t = t->next()) {
 
-			/* start over after one task was executed to preserve priority order */
-			break;
+				if (!t->runnable())
+					continue;
+				
+				// added by karin 4-5
+				// if (last_task == t) {
+                //     spin_count++;
+                //     if (spin_count % 10000 == 0) {
+                //         Genode::log("DEBUG: Scheduler::_execute() - Task '", t->name(), "' is spinning RUNNABLE. count=", spin_count);
+				// 		debug_spin_dump = true;
+                //     }
+                // } else {
+                //     Genode::log("DEBUG: Scheduler::_execute() - Task switch -> '", t->name(), "'");
+                //     last_task = t;
+                //     spin_count = 0;
+                // }
+				// 
+				if (!t->runnable())
+					continue;
+
+				/* update current before running task */
+				_current = t;
+				t->run();
+				at_least_one = true;
+
+				/* start over after one task was executed to preserve priority order */
+				break;
+			}
 		}
 
 		/* no task was runnable - quit scheduling (break endless loop) */
 		if (!at_least_one)
 			break;
+
+		if (++spin_round > 100) {
+            /* If run over 100 times, break from loop */
+            Lx_kit::env().submit_signal();
+            break; 
+        }
 	}
 
 	_idle_pre_post_process();

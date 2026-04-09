@@ -67,11 +67,14 @@ int
 try_to_wake_up(struct task_struct *p, unsigned int state, int wake_flags)
 {
 	if (!p) lx_emul_trace_and_stop(__func__);
-	if (!(p->__state & state))
-		return 0;
 
-	if (p != lx_emul_task_get_current())
+	if (!(p->__state & state)){
+		return 0;
+	}
+
+	if (p != lx_emul_task_get_current()){
 		lx_emul_task_unblock(p);
+	}
 
 	p->__state = TASK_RUNNING;
 

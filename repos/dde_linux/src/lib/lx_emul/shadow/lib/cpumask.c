@@ -14,17 +14,17 @@
 #include <linux/cpumask.h>
 #include <lx_emul/debug.h>
 
-unsigned int cpumask_next(int n,const struct cpumask * srcp)
-{
-	return n + 1;
-}
+// unsigned int cpumask_next(int n,const struct cpumask * srcp)
+// {
+// 	return n + 1;
+// }
 
 
-int cpumask_next_and(int                    n,
-                     const struct cpumask * src1p,
-                     const struct cpumask * src2p)
-{
-	return n + 1;
-}
+// int cpumask_next_and(int                    n,
+//                      const struct cpumask * src1p,
+//                      const struct cpumask * src2p)
+// {
+// 	return n + 1;
+// }
 
 
