@@ -1,0 +1,13 @@
+diff --git a/drivers/gpu/drm/bridge/synopsys/dw-hdmi.c b/drivers/gpu/drm/bridge/synopsys/dw-hdmi.c
+index 556a7b67b2fc..7244aed7fc6c 100644
+--- a/drivers/gpu/drm/bridge/synopsys/dw-hdmi.c
++++ b/drivers/gpu/drm/bridge/synopsys/dw-hdmi.c
+@@ -2451,7 +2451,7 @@ static enum drm_connector_status dw_hdmi_detect(struct dw_hdmi *hdmi)
+ 	result = hdmi->phy.ops->read_hpd(hdmi, hdmi->phy.data);
+ 	hdmi->last_connector_result = result;
+ 
+-	//debug
++	// debug
+ 	printk("DEBUG: dw_hdmi_detect: original read_hpd returned %d. Forcing to 1 (connected)\n", result);
+     return connector_status_connected;
+ 	// return result;
